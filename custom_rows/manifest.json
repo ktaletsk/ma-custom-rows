@@ -4,10 +4,10 @@
   "stage": "beta",
   "name": "Custom rows",
   "description": "Make your own Discover rows from items in your library and music sources. Each instance is one row.",
-  "codeowners": ["@your-github-handle"],
+  "codeowners": ["@ktaletsk"],
   "provides": ["recommendations"],
   "requirements": [],
-  "documentation": "https://github.com/your-github-handle/ma-custom-rows#readme",
+  "documentation": "https://github.com/ktaletsk/ma-custom-rows#readme",
   "multi_instance": true,
   "menu_actions": [
     {

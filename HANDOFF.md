@@ -49,9 +49,8 @@ The plugin was loaded through `provider_repo: ktaletsk/ma-custom-rows` (commit `
 - Two rows side by side in the UI (covered by tests only).
 
 ## Publishing (yours to do)
-1. Create a public GitHub repository (suggested name `ma-custom-rows`) and push `main`.
-2. In `custom_rows/manifest.json`, set `codeowners` to your handle and `documentation` to the
-   repository's README url. Commit.
+1. Done: the public repository is https://github.com/ktaletsk/ma-custom-rows.
+2. Done: `codeowners` is `@ktaletsk` and `documentation` points at the README.
 3. Tag `v0.1.0` and publish a GitHub release (not a pre-release).
 4. Submit it with the community catalog's "Submit a provider" form.
 5. Decide whether `PLAN.md` belongs in the public repository. It's left uncommitted.
