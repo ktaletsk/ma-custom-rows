@@ -2,7 +2,9 @@
 
 ## 0.1.0
 
-- First release: each plugin instance is one Discover row, with items from any music source.
-- "Add to this row" and "Remove from this row" in the menu of an item.
-- Icon, subtitle and shuffle settings per row.
-- The settings list the items of a row by name; untick one to remove it.
+- First release: one plugin with any number of Discover rows, each with items from any music
+  source.
+- An editor page in the main menu: make, rename, delete and reorder rows; search, paste a uri,
+  reorder and remove items, shown by name with artwork and uri; subtitle and shuffle per row.
+- "Add to Custom rows inbox" in the menu of an item, to collect items while browsing.
+- Tools for AI assistants: list_rows, create_row, add_to_row and remove_from_row.

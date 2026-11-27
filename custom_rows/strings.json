@@ -1,41 +1,23 @@
 {
   "manifest": {
     "name": "Custom rows",
-    "description": "Make your own Discover rows from items in your library and music sources. Each instance is one row."
+    "description": "Make your own Discover rows from items in your library and music sources, on an editor page in the main menu."
   },
   "config_entries": {
     "help": {
-      "label": "This plugin instance is one Discover row, titled with its name (the pencil above). Add items from any item's ⋮ menu, under this row's name."
-    },
-    "items": {
-      "label": "Items",
-      "description": "The items of this row, in the order they show. Untick one and save to remove it. To add an item, open its ⋮ menu, choose this row's name, then \"Add to this row\"."
-    },
-    "icon": {
-      "label": "Icon",
-      "description": "The icon shown next to the row title."
-    },
-    "subtitle": {
-      "label": "Subtitle",
-      "description": "Optional text shown under the row title."
-    },
-    "shuffle": {
-      "label": "Shuffle",
-      "description": "Show the items in a random order each time Discover loads."
+      "label": "Make and edit your rows on the Custom rows page in the main menu. To collect items, use \"Add to Custom rows inbox\" in an item's ⋮ menu."
     }
   },
+  "page": {
+    "label": "Custom rows"
+  },
   "menu_actions": {
-    "add_to_row": {
-      "label": "Add to this row"
-    },
-    "remove_from_row": {
-      "label": "Remove from this row"
+    "add_to_inbox": {
+      "label": "Add to Custom rows inbox"
     }
   },
   "config_actions": {
-    "added": "Added “{0}” to {1}",
-    "already_in_row": "“{0}” is already in {1}",
-    "removed": "Removed “{0}” from {1}",
-    "not_in_row": "“{0}” is not in {1}"
+    "added_to_inbox": "Added “{0}” to the inbox. Open Custom rows to put it in a row.",
+    "already_in_inbox": "“{0}” is already in the inbox of Custom rows."
   }
 }

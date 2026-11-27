@@ -1,52 +1,48 @@
 # Handoff: custom rows v0.1.0
 
 ## What was built
-- `custom_rows/`: a Music Assistant `plugin` (`multi_instance`, `RECOMMENDATIONS`). Each
-  instance is one Discover row: its title is the instance name, and it has `items` (a list of MA
-  uris), `icon`, `subtitle` and `shuffle` settings.
-- Row items are looked up through `mass.music.get_item_by_uri`, four at a time, in the configured
-  order, within 20 s. The library copy of an item is preferred, and lookups are cached in memory
-  for an hour. A uri that fails is skipped, with one warning per uri.
-- Two menu actions, "Add to this row" and "Remove from this row" (`library.write`). Each stores
-  the library uri when the item has one, and recognises the provider uris of the same item.
-- Tests in `tests/test_provider.py` run against a real server: empty row, row fields, order,
-  dedupe, unknown uri, shuffle, through the recommendations controller, menu actions with a
-  Cyrillic/emoji row name, and two rows.
-- `README.md` (user-facing), `CHANGELOG.md`. `scripts/rename.py` was removed as the template asks.
+- `custom_rows/`: a Music Assistant `plugin` (single instance, `RECOMMENDATIONS`) that holds any
+  number of Discover rows. Each row has a stable random id (its Discover uri is
+  `<instance_id>://folder/<id>`), a name, a subtitle, shuffle, and an ordered list of MA uris.
+- `store.py`: the rows and an inbox, kept as one JSON value in a hidden config entry and
+  checked on every write (limits on rows, items, lengths; uris only).
+- `page.py` + `editor.html`: an editor page in MA's main menu (Extras → Custom rows). Make,
+  rename, delete and drag-reorder rows; search the user's sources, paste a uri, reorder and
+  remove items, each shown with artwork, name, kind and uri; an Inbox to sort into rows. It
+  saves as you type. The page is self-contained: no outside scripts, styles or fonts.
+- One menu action, "Add to Custom rows inbox" (`library.write`). A plugin's menu can't list the
+  rows by name, so items collected while browsing wait in the Inbox.
+- Tools for AI assistants: `list_rows`, `create_row`, `add_to_row`, `remove_from_row`.
+- Items are looked up four at a time within 20 s, the library copy preferred, cached for an
+  hour; a uri that fails is skipped with one warning.
 
-All five checks pass: `uv run pytest` (14 tests), `ruff check`, `ruff format --check`, `mypy` and
+All five checks pass: `uv run pytest` (13 tests), `ruff check`, `ruff format --check`, `mypy` and
 `codespell`.
 
-## Checked in code (it was open in PLAN.md)
-- `Scope.LIBRARY_WRITE == "library.write"`.
-- The library lookup is `mass.music.get_controller(media_type).get_library_item_by_prov_id(item_id, provider)`.
-- The row uri doesn't need to be set: `RecommendationFolder` derives `<instance_id>://folder/row`
-  itself, and a test asserts it.
-- `set_raw_provider_config_value` also updates the loaded provider's config in place, so a menu
-  action shows up on the row without a reload (tested).
-- The server imports the plugin as `music_assistant.providers.custom_rows`, so `isinstance` against
-  the test's own import of the class is False. The tests check the class name instead.
+## Findings
+- MA's Discover page shows the plugin's logo on a row, never the row's own icon, so rows have
+  no icon setting. An emoji in the name is the logo.
+- MA's settings page only sends changed values, so saving the plugin's settings never
+  overwrites the hidden rows.
+- The server imports the plugin as `music_assistant.providers.custom_rows`, so `isinstance`
+  against the test's own import of the class is False. The tests check the class name instead.
 
-## Checked by hand (2026-11-26, MA Dev Server app on HA, nightly 2.11.0.dev2026112703)
-The plugin was loaded through `provider_repo: ktaletsk/ma-custom-rows` (commit `bfb4fc2`).
-- It appears in the Marketplace under Plugins as "Custom rows" (Community, Beta) and installs
-  without a setup flow. The settings page shows the help line, the Items list, the icon picker,
-  the subtitle and shuffle.
-- Renaming the instance to "☕ Chill" works. **The ⋮ menu of an item shows a "☕ Chill" submenu
-  (the instance name)** with "Add to this row" and "Remove from this row", as DEVELOPMENT.md
-  says.
-- Adding two RadioBrowser stations shows 'Added "…" to ☕ Chill'. Adding one again shows '"…" is
-  already in ☕ Chill'.
-- Discover shows the "☕ Chill" row with both stations, and MA's "Top Picks for You" also picks
-  from it. "View all" opens the full row (Discover / ☕ Chill). A station played in the web
-  player.
+## Checked by hand
+- On the local dev server (2026-11-26): the editor opens from the sidebar; making a row, naming
+  it with an emoji, a subtitle, searching RadioBrowser and adding three stations with artwork
+  works; the row shows on Discover and survives a server restart; the ⋮ menu shows "Custom
+  rows → Add to Custom rows inbox".
+- Earlier, with one plugin per row on the HA Dev Server app: the row played in the web player
+  and "View all" opened it.
 
 ## Not verified yet
-- Reorder/hide on Discover surviving a reload, which proves the row uri is stable. The uri
-  is derived from the instance id and asserted in a test, but nobody has clicked through this.
-- Remove from the UI (covered by tests only), and Apple Music / SiriusXM uris, which need those
-  accounts in the dev app.
-- Two rows side by side in the UI (covered by tests only).
+- The Inbox flow end to end in the UI (tests cover it), drag-reordering by mouse, and the
+  agent tools from a real assistant (tests cover them).
+- Apple Music / SiriusXM uris, which need those accounts in the dev app.
+
+## Proposed upstream
+A menu action whose choices the plugin supplies when the menu opens, so "Add to row…" could
+list the rows by name. Draft in `docs/upstream-proposal.md`, for you to post.
 
 ## Publishing (yours to do)
 1. Done: the public repository is https://github.com/ktaletsk/ma-custom-rows.

@@ -3,26 +3,76 @@
   "domain": "custom_rows",
   "stage": "beta",
   "name": "Custom rows",
-  "description": "Make your own Discover rows from items in your library and music sources. Each instance is one row.",
+  "description": "Make your own Discover rows from items in your library and music sources, on an editor page in the main menu.",
   "codeowners": ["@ktaletsk"],
   "provides": ["recommendations"],
   "requirements": [],
   "documentation": "https://github.com/ktaletsk/ma-custom-rows#readme",
-  "multi_instance": true,
+  "multi_instance": false,
+  "page": {
+    "label": "Custom rows",
+    "scope": "library.write",
+    "icon": "mdi-view-carousel-outline"
+  },
   "menu_actions": [
     {
-      "id": "add_to_row",
-      "label": "Add to this row",
+      "id": "add_to_inbox",
+      "label": "Add to Custom rows inbox",
       "media_types": ["track", "album", "artist", "playlist", "radio", "podcast", "podcast_episode", "audiobook"],
       "scope": "library.write",
-      "icon": "mdi-playlist-plus"
+      "icon": "mdi-inbox-arrow-down"
+    }
+  ],
+  "mcp_tools": [
+    {
+      "id": "list_rows",
+      "description": "List the user's custom Discover rows with their names and ids, and optionally their items by name and uri.",
+      "scope": "library.read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "with_items": {"type": "boolean", "description": "Also list the items of each row.", "default": false}
+        }
+      }
+    },
+    {
+      "id": "create_row",
+      "description": "Create a new, empty custom Discover row with a name and an optional subtitle.",
+      "scope": "library.write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string", "description": "The name of the row, shown as its title on the Discover page."},
+          "subtitle": {"type": "string", "description": "Optional text shown under the title."}
+        },
+        "required": ["name"]
+      }
+    },
+    {
+      "id": "add_to_row",
+      "description": "Add a media item, given by its Music Assistant uri, to the end of a custom Discover row.",
+      "scope": "library.write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "row": {"type": "string", "description": "The name or id of the row."},
+          "uri": {"type": "string", "description": "The uri of the media item, such as library://playlist/12."}
+        },
+        "required": ["row", "uri"]
+      }
     },
     {
       "id": "remove_from_row",
-      "label": "Remove from this row",
-      "media_types": ["track", "album", "artist", "playlist", "radio", "podcast", "podcast_episode", "audiobook"],
+      "description": "Remove a media item, given by its Music Assistant uri, from a custom Discover row.",
       "scope": "library.write",
-      "icon": "mdi-playlist-remove"
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "row": {"type": "string", "description": "The name or id of the row."},
+          "uri": {"type": "string", "description": "The uri of the media item."}
+        },
+        "required": ["row", "uri"]
+      }
     }
   ]
 }

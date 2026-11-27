@@ -1,14 +1,15 @@
 """Tests of the plugin, loaded by a real server."""
 
+import json
 import logging
 from typing import Any, cast
 
 import pytest
 from music_assistant_models.config_entries import ConfigActionResult
 from music_assistant_models.enums import ProviderTier
-from music_assistant_models.errors import MusicAssistantError
+from music_assistant_models.errors import InvalidDataError, MusicAssistantError
 
-from custom_rows import CustomRowsProvider
+from custom_rows import CustomRowsProvider, store
 from music_assistant.mass import MusicAssistant
 from music_assistant.models.plugin import PluginProvider
 from tests import DOMAIN
@@ -16,19 +17,37 @@ from tests import DOMAIN
 MISSING = "library://playlist/999999"
 
 
-async def _add_row(mass: MusicAssistant, name: str, **values: Any) -> CustomRowsProvider:
+class FakeRequest:
+    """The parts of an aiohttp request the page reads."""
+
+    def __init__(self, method: str, query: dict[str, str] | None = None, body: Any = None) -> None:
+        """
+        Make a request.
+
+        :param method: The HTTP method.
+        :param query: The query of the address.
+        :param body: The JSON body, if any.
+        """
+        self.method = method
+        self.query = query or {}
+        self._body = body
+
+    async def json(self) -> Any:
+        """Return the JSON body."""
+        if isinstance(self._body, str):
+            return json.loads(self._body)
+        return self._body
+
+
+async def _plugin(mass: MusicAssistant) -> CustomRowsProvider:
     """
-    Add an instance of the plugin with a name and settings, and return it once loaded.
+    Add the plugin and return it once loaded.
 
     :param mass: The server.
-    :param name: The name of the instance, which is the title of its row.
-    :param values: Values of its settings, by key.
     """
     step = await mass.config.setup_provider(DOMAIN)
     assert step.result is not None
-    instance_id = step.result["instance_id"]
-    await mass.config.save_provider_config(DOMAIN, {"name": name, **values}, instance_id)
-    provider = mass.get_provider(instance_id)
+    provider = mass.get_provider(step.result["instance_id"])
     # the server imports the plugin as a module of its own, so the class is another object
     assert isinstance(provider, PluginProvider)
     assert type(provider).__name__ == CustomRowsProvider.__name__
@@ -50,131 +69,200 @@ async def _playlist_uris(mass: MusicAssistant, *names: str) -> list[str]:
     return uris
 
 
-async def _names(provider: CustomRowsProvider) -> list[str]:
+async def _page(
+    provider: CustomRowsProvider, method: str, path: str, query: Any = None, body: Any = None
+) -> tuple[int, Any]:
     """
-    Return the names of the items of the row of an instance.
+    Send a request to the editor page and return its status and its JSON or text.
 
-    :param provider: The instance.
+    :param provider: The plugin.
+    :param method: The HTTP method.
+    :param path: The path after the page's root.
+    :param query: The query of the address.
+    :param body: The JSON body.
     """
-    return [item.name for item in await provider.get_recommendation_items("row")]
+    response = await provider.handle_page_request(
+        cast("Any", FakeRequest(method, query, body)), path
+    )
+    text = cast("Any", response).text
+    if response.content_type == "application/json":
+        return response.status, json.loads(text)
+    return response.status, text
+
+
+async def _names(provider: CustomRowsProvider, row_id: str) -> list[str]:
+    """
+    Return the names of the items of a row.
+
+    :param provider: The plugin.
+    :param row_id: The id of the row.
+    """
+    return [item.name for item in await provider.get_recommendation_items(row_id)]
+
+
+def test_store_checks_what_it_keeps() -> None:
+    """A document gets ids for new rows, drops repeated uris, and refuses bad values."""
+    document = store.parse(
+        {"rows": [{"name": " ☕ Chill ", "items": ["a://radio/1", "a://radio/1"]}], "inbox": []}
+    )
+    (row,) = document.rows
+    assert row.name == "☕ Chill"
+    assert row.id.isalnum()
+    assert row.items == ["a://radio/1"]
+    assert store.load(document.to_json()).to_dict() == document.to_dict()
+    assert store.load("not json").rows == []
+    bad: object
+    for bad in (
+        {"rows": [{"name": ""}]},
+        {"rows": [{"name": "x", "items": ["no uri"]}]},
+        {"rows": [{"id": "a", "name": "x"}, {"id": "a", "name": "y"}]},
+        {"rows": [{"name": "x", "shuffle": "yes"}]},
+        [],
+    ):
+        with pytest.raises(InvalidDataError):
+            store.parse(bad)
 
 
 async def test_provider_loads(mass: MusicAssistant) -> None:
     """The server loads the plugin from this repository as a community provider."""
-    assert mass.get_provider_manifest(DOMAIN).tier == ProviderTier.COMMUNITY
+    manifest = mass.get_provider_manifest(DOMAIN)
+    assert manifest.tier == ProviderTier.COMMUNITY
+    assert not manifest.multi_instance
 
 
-async def test_empty_row_is_hidden(mass: MusicAssistant) -> None:
-    """A new instance without items offers no row."""
-    provider = await _add_row(mass, "Empty")
-    assert await provider.get_recommendations() == []
-    assert await _names(provider) == []
-
-
-async def test_row_and_items(mass: MusicAssistant, caplog: pytest.LogCaptureFixture) -> None:
-    """The row carries the instance name and icon; its items keep their order, once each."""
+async def test_rows_on_discover(mass: MusicAssistant, caplog: pytest.LogCaptureFixture) -> None:
+    """Each row with items is a Discover row; its items keep their order, once each."""
     first, second = await _playlist_uris(mass, "First", "Second")
-    provider = await _add_row(
-        mass,
-        "🧸 Kids",
-        items=[second, first, second, MISSING],
-        icon="mdi-teddy-bear",
-        subtitle="For the little ones",
+    provider = await _plugin(mass)
+    assert await provider.get_recommendations() == []
+    document = store.parse(
+        {
+            "rows": [
+                {
+                    "id": "kids",
+                    "name": "🧸 Kids",
+                    "subtitle": "Little ones",
+                    "items": [second, MISSING, first],
+                },
+                {"id": "empty", "name": "Empty"},
+            ]
+        }
     )
+    provider.save(document)
     (row,) = await provider.get_recommendations()
-    assert row.name == "🧸 Kids"
-    assert row.item_id == "row"
-    assert row.uri == f"{provider.instance_id}://folder/row"
-    assert row.icon == "mdi-teddy-bear"
-    assert row.subtitle == "For the little ones"
+    assert (row.item_id, row.name, row.subtitle) == ("kids", "🧸 Kids", "Little ones")
+    assert row.uri == f"{provider.instance_id}://folder/kids"
 
     with caplog.at_level(logging.WARNING):
-        assert await _names(provider) == ["Second", "First"]
-        assert await _names(provider) == ["Second", "First"]
+        assert await _names(provider, "kids") == ["Second", "First"]
+        assert await _names(provider, "kids") == ["Second", "First"]
     assert sum(MISSING in record.getMessage() for record in caplog.records) == 1
+    assert await _names(provider, "unknown") == []
 
-
-async def test_default_icon(mass: MusicAssistant) -> None:
-    """A row without an icon of its own gets the default one."""
-    (uri,) = await _playlist_uris(mass, "Only")
-    provider = await _add_row(mass, "Plain", items=[uri])
-    (row,) = await provider.get_recommendations()
-    assert row.icon == "mdi-view-carousel-outline"
-    assert row.subtitle is None
-
-
-async def test_settings_name_the_items(mass: MusicAssistant) -> None:
-    """The settings list the items by name and kind, in order, keeping a missing one's uri."""
-    first, second = await _playlist_uris(mass, "First", "Second")
-    provider = await _add_row(mass, "Named", items=[second, MISSING, first])
-    entries = {entry.key: entry for entry in await provider.get_config_entries()}
-    options = entries["items"].options
-    assert [option.value for option in options] == [second, MISSING, first]
-    assert [option.title for option in options] == [
-        "Second · Playlist",
-        f"{MISSING} (not available)",
-        "First · Playlist",
-    ]
+    rows = await mass.music.recommendations.get_recommendations()
+    assert [r.name for r in rows if r.provider == provider.instance_id] == ["🧸 Kids"]
+    items = await mass.music.recommendations.get_recommendation_items(
+        provider=provider.instance_id, item_id="kids"
+    )
+    assert [item.name for item in items] == ["Second", "First"]
 
 
 async def test_shuffle_keeps_the_items(mass: MusicAssistant) -> None:
     """A shuffled row holds the same items."""
     uris = await _playlist_uris(mass, "A", "B", "C", "D")
-    provider = await _add_row(mass, "Mixed", items=uris, shuffle=True)
-    assert sorted(await _names(provider)) == ["A", "B", "C", "D"]
-
-
-async def test_controller_serves_the_row(mass: MusicAssistant) -> None:
-    """The recommendations controller lists the row and fetches its items."""
-    uris = await _playlist_uris(mass, "One", "Two")
-    provider = await _add_row(mass, "☕ Chill", items=uris)
-    rows = await mass.music.recommendations.get_recommendations()
-    assert [row.name for row in rows if row.provider == provider.instance_id] == ["☕ Chill"]
-    items = await mass.music.recommendations.get_recommendation_items(
-        provider=provider.instance_id, item_id="row"
+    provider = await _plugin(mass)
+    provider.save(
+        store.parse({"rows": [{"id": "mix", "name": "Mix", "shuffle": True, "items": uris}]})
     )
-    assert [item.name for item in items] == ["One", "Two"]
+    assert sorted(await _names(provider, "mix")) == ["A", "B", "C", "D"]
 
 
-async def test_menu_actions(mass: MusicAssistant) -> None:
-    """Adding is idempotent, removing deletes the item, and the row follows each change."""
-    first, second = await _playlist_uris(mass, "First", "Second")
-    provider = await _add_row(mass, "🎄 Праздники", items=[first])
-    assert await _names(provider) == ["First"]
-
-    result = await provider.handle_menu_action("add_to_row", second, None)
+async def test_menu_action_fills_the_inbox(mass: MusicAssistant) -> None:
+    """The menu action adds an item to the inbox once, and refuses an unknown one."""
+    (uri,) = await _playlist_uris(mass, "Later")
+    provider = await _plugin(mass)
+    result = await provider.handle_menu_action("add_to_inbox", uri, None)
     assert isinstance(result, ConfigActionResult)
-    assert result.translation_key == "added"
-    assert result.message == "Added “Second” to 🎄 Праздники"
-    assert await _names(provider) == ["First", "Second"]
-
-    result = await provider.handle_menu_action("add_to_row", second, None)
+    assert result.translation_key == "added_to_inbox"
+    result = await provider.handle_menu_action("add_to_inbox", uri, None)
     assert isinstance(result, ConfigActionResult)
-    assert result.translation_key == "already_in_row"
-    assert mass.config.get_raw_provider_config_value(provider.instance_id, "items") == [
-        first,
-        second,
-    ]
-
-    result = await provider.handle_menu_action("remove_from_row", first, None)
-    assert isinstance(result, ConfigActionResult)
-    assert result.translation_key == "removed"
-    assert await _names(provider) == ["Second"]
-
-    result = await provider.handle_menu_action("remove_from_row", first, None)
-    assert isinstance(result, ConfigActionResult)
-    assert result.translation_key == "not_in_row"
-
+    assert result.translation_key == "already_in_inbox"
+    assert provider.load().inbox == [uri]
     with pytest.raises(MusicAssistantError):
-        await provider.handle_menu_action("add_to_row", MISSING, None)
+        await provider.handle_menu_action("add_to_inbox", MISSING, None)
 
 
-async def test_two_rows(mass: MusicAssistant) -> None:
-    """Two instances give two rows with their own uris."""
+async def test_editor_page(mass: MusicAssistant) -> None:
+    """The page serves the editor, and its API stores rows and names their items."""
     first, second = await _playlist_uris(mass, "First", "Second")
-    kids = await _add_row(mass, "Kids", items=[first])
-    dinner = await _add_row(mass, "Dinner", items=[second])
-    rows = {row.name: row for row in await mass.music.recommendations.get_recommendations()}
-    assert rows["Kids"].uri != rows["Dinner"].uri
-    assert await _names(kids) == ["First"]
-    assert await _names(dinner) == ["Second"]
+    provider = await _plugin(mass)
+
+    status, html = await _page(provider, "GET", "")
+    assert status == 200
+    assert "<title>Custom rows</title>" in html
+
+    status, state = await _page(provider, "GET", "api/state")
+    assert (status, state) == (200, {"rows": [], "inbox": []})
+
+    body = {"rows": [{"id": "", "name": "Новый ряд", "items": [first, MISSING]}], "inbox": [second]}
+    status, state = await _page(provider, "PUT", "api/state", body=body)
+    assert status == 200
+    (row,) = state["rows"]
+    assert row["id"]
+    assert row["name"] == "Новый ряд"
+    assert [(i["name"], i["kind"], i["available"]) for i in row["items"]] == [
+        ("First", "playlist", True),
+        (MISSING, "", False),
+    ]
+    assert [i["name"] for i in state["inbox"]] == ["Second"]
+    assert provider.load().rows[0].items == [first, MISSING]
+
+    status, error = await _page(provider, "PUT", "api/state", body={"rows": [{"name": ""}]})
+    assert status == 400
+    assert error["error"]
+    assert provider.load().rows[0].name == "Новый ряд"
+
+    status, item = await _page(provider, "GET", "api/item", {"uri": second})
+    assert (status, item["uri"], item["name"]) == (200, second, "Second")
+    status, _ = await _page(provider, "GET", "api/item", {"uri": MISSING})
+    assert status == 404
+
+    status, found = await _page(provider, "GET", "api/search", {"q": "x"})
+    assert (status, found) == (200, [])
+    status, _ = await _page(provider, "GET", "no/such/page")
+    assert status == 404
+
+
+async def test_agent_tools(mass: MusicAssistant) -> None:
+    """Agents make a row, add and remove an item by uri, and list the rows."""
+    (uri,) = await _playlist_uris(mass, "Bluey")
+    provider = await _plugin(mass)
+
+    created = await provider.handle_mcp_tool(
+        "create_row", {"name": "🧸 Kids", "subtitle": None}, None
+    )
+    row_id = created["created"]["id"]
+    with pytest.raises(InvalidDataError):
+        await provider.handle_mcp_tool("create_row", {"name": "🧸 kids", "subtitle": None}, None)
+
+    added = await provider.handle_mcp_tool("add_to_row", {"row": "🧸 kids", "uri": uri}, None)
+    assert added == {"row": "🧸 Kids", "item": "Bluey", "uri": uri, "changed": True}
+    again = await provider.handle_mcp_tool("add_to_row", {"row": row_id, "uri": uri}, None)
+    assert again["changed"] is False
+
+    listed = await provider.handle_mcp_tool("list_rows", {"with_items": True}, None)
+    assert listed == {
+        "rows": [
+            {"id": row_id, "name": "🧸 Kids", "count": 1, "items": [{"uri": uri, "name": "Bluey"}]}
+        ]
+    }
+    assert await _names(provider, row_id) == ["Bluey"]
+
+    removed = await provider.handle_mcp_tool(
+        "remove_from_row", {"row": "🧸 Kids", "uri": uri}, None
+    )
+    assert removed["changed"] is True
+    assert provider.load().rows[0].items == []
+
+    with pytest.raises(InvalidDataError):
+        await provider.handle_mcp_tool("add_to_row", {"row": "Nope", "uri": uri}, None)

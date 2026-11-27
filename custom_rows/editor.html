@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Custom rows</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #121212; --panel: #1c1c1e; --raised: #26262a; --line: #34343a;
+    --text: #f2f2f4; --muted: #a0a0a8; --accent: #03a9f4; --accent-text: #fff;
+    --danger: #ef5350; --ok: #66bb6a; --radius: 10px;
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f4f4f6; --panel: #fff; --raised: #f0f0f3; --line: #dcdce2;
+      --text: #1b1b1f; --muted: #66666e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 20px;
+    border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 18px; margin: 0; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  #status { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  #status.error { color: var(--danger); }
+  main { display: grid; grid-template-columns: 280px 1fr; gap: 16px; padding: 16px 20px; max-width: 1200px; margin: 0 auto; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+  .side h2, .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 6px 4px 8px; }
+  button { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.danger { color: var(--danger); }
+  button.danger.armed { background: var(--danger); color: #fff; border-color: var(--danger); }
+  button.icon { padding: 4px 8px; line-height: 1; }
+  button:disabled { opacity: .35; cursor: default; border-color: var(--line); }
+  input[type=text], select { font: inherit; color: inherit; background: var(--raised);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; }
+  input[type=text]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .nav { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .nav li { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+  .nav li:hover { background: var(--raised); }
+  .nav li.active { background: var(--raised); outline: 1px solid var(--accent); }
+  .nav li.drop { box-shadow: 0 -2px 0 var(--accent); }
+  .nav .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .count { color: var(--muted); font-size: 12px; }
+  .badge { background: var(--accent); color: var(--accent-text); border-radius: 99px; font-size: 12px; padding: 0 7px; }
+  .grip { cursor: grab; color: var(--muted); user-select: none; }
+  .side .new { width: 100%; margin-top: 10px; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .fields label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  .row-actions { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .items { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .item { display: grid; grid-template-columns: auto 48px 1fr auto; gap: 10px; align-items: center;
+    padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+  .item.missing { border-style: dashed; }
+  .item.drop { box-shadow: 0 -2px 0 var(--accent); }
+  .art { width: 48px; height: 48px; border-radius: 6px; background: var(--line); display: grid; place-items: center;
+    overflow: hidden; color: var(--muted); font-weight: 600; }
+  .art img { width: 100%; height: 100%; object-fit: cover; }
+  .meta { min-width: 0; }
+  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  input[type=text].uri { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted);
+    background: none; border: 0; border-radius: 0; padding: 0; width: 100%; cursor: text; }
+  input[type=text].uri:focus { outline: none; color: var(--text); }
+  .buttons { display: flex; gap: 4px; align-items: center; }
+  .empty { color: var(--muted); padding: 14px 4px; }
+  .add { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 760px) { .add, .fields { grid-template-columns: 1fr; } }
+  .add h3 { font-size: 14px; margin: 0 0 6px; }
+  .paste { display: flex; gap: 6px; }
+  .results { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px;
+    max-height: 420px; overflow: auto; }
+  .results .item { grid-template-columns: 48px 1fr auto; }
+  .hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+  .error-text { color: var(--danger); font-size: 13px; margin: 6px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Custom rows</h1>
+    <p>Your own rows on the Discover page. Reorder or hide them there with the pencil.</p>
+  </div>
+  <span id="status">Loading…</span>
+</header>
+<main>
+  <aside class="side panel">
+    <ul class="nav"><li id="inbox-link"><span class="grow">📥 Inbox</span><span id="inbox-count"></span></li></ul>
+    <h2>Rows</h2>
+    <ul class="nav" id="rows"></ul>
+    <button class="new primary" id="new-row">+ New row</button>
+  </aside>
+  <section class="panel" id="detail"></section>
+</main>
+<script>
+"use strict";
+const KINDS = { track: "Track", album: "Album", artist: "Artist", playlist: "Playlist", radio: "Radio",
+  podcast: "Podcast", podcast_episode: "Episode", audiobook: "Audiobook" };
+let rows = [];          // [{id, name, subtitle, shuffle, items: [uri]}]
+let inbox = [];         // [uri]
+const known = new Map(); // uri -> {name, kind, detail, available}
+let selected = "inbox";
+let saveTimer = null, saving = false, dirty = false;
+
+const $ = (sel, root = document) => root.querySelector(sel);
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (value === true) node.setAttribute(key, "");
+    else if (value !== false && value != null) node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) if (child != null) node.append(child);
+  return node;
+}
+function status(text, error = false) { const s = $("#status"); s.textContent = text; s.classList.toggle("error", error); }
+
+async function api(method, path, body) {
+  const response = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  return data;
+}
+function remember(desc) { known.set(desc.uri, desc); }
+function absorb(state) {
+  rows = state.rows.map((row) => { row.items.forEach(remember);
+    return { ...row, items: row.items.map((item) => item.uri) }; });
+  state.inbox.forEach(remember);
+  inbox = state.inbox.map((item) => item.uri);
+}
+
+async function load() {
+  try { absorb(await api("GET", "api/state")); status("All changes saved"); }
+  catch (err) { status(err.message, true); }
+  if (selected !== "inbox" && !rows.some((row) => row.id === selected)) selected = rows[0]?.id || "inbox";
+  render();
+}
+function changed() {
+  dirty = true; status("Saving…");
+  clearTimeout(saveTimer); saveTimer = setTimeout(save, 600);
+}
+async function save() {
+  if (saving) { saveTimer = setTimeout(save, 300); return; }
+  saving = true; dirty = false;
+  try {
+    const state = await api("PUT", "api/state", { rows, inbox });
+    state.rows.forEach((row) => row.items.forEach(remember));
+    state.inbox.forEach(remember);
+    // a new row gets its id from the server; keep the local order and edits otherwise
+    rows.forEach((row, index) => { if (!row.id) row.id = state.rows[index].id; });
+    if (!dirty) status("All changes saved");
+    renderNav();
+  } catch (err) {
+    status(`Not saved: ${err.message}`, true);
+  } finally { saving = false; }
+}
+
+function art(uri, desc) {
+  const box = el("div", { class: "art" }, (desc?.name || "?").trim().charAt(0).toUpperCase());
+  if (desc?.available) {
+    // shown once loaded, so an item without artwork keeps its letter
+    const img = el("img", { alt: "" });
+    img.addEventListener("load", () => { box.textContent = ""; box.append(img); });
+    img.src = `img?uri=${encodeURIComponent(uri)}`;
+  }
+  return box;
+}
+function describeLine(desc) {
+  if (!desc?.available) return "Not available right now: the source may be gone or not loaded";
+  return [KINDS[desc.kind] || desc.kind, desc.detail].filter(Boolean).join(" · ");
+}
+function uriField(uri) {
+  return el("input", { class: "uri", type: "text", readonly: true, value: uri, title: "Uri: click to select, then copy",
+    onclick: (event) => event.target.select() });
+}
+function move(list, from, to) { const [entry] = list.splice(from, 1); list.splice(to, 0, entry); }
+function draggable(node, list, index, rerender) {
+  node.draggable = true;
+  node.addEventListener("dragstart", (event) => { event.dataTransfer.setData("text/plain", String(index)); });
+  node.addEventListener("dragover", (event) => { event.preventDefault(); node.classList.add("drop"); });
+  node.addEventListener("dragleave", () => node.classList.remove("drop"));
+  node.addEventListener("drop", (event) => {
+    event.preventDefault(); node.classList.remove("drop");
+    const from = Number(event.dataTransfer.getData("text/plain"));
+    if (Number.isInteger(from) && from !== index) { move(list, from, index); changed(); rerender(); }
+  });
+}
+
+function renderNav() {
+  const count = $("#inbox-count"); count.replaceChildren();
+  if (inbox.length) count.append(el("span", { class: "badge" }, String(inbox.length)));
+  $("#inbox-link").classList.toggle("active", selected === "inbox");
+  $("#inbox-link").onclick = () => { selected = "inbox"; render(); };
+  const list = $("#rows"); list.replaceChildren();
+  rows.forEach((row, index) => {
+    const item = el("li", { class: row.id === selected ? "active" : "", onclick: () => { selected = row.id; render(); } },
+      el("span", { class: "grip", title: "Drag to reorder" }, "⋮⋮"),
+      el("span", { class: "grow" }, row.name || "Untitled"),
+      el("span", { class: "count" }, String(row.items.length)));
+    draggable(item, rows, index, renderNav);
+    list.append(item);
+  });
+  if (!rows.length) list.append(el("li", { class: "empty" }, "No rows yet."));
+}
+
+function render() {
+  renderNav();
+  const detail = $("#detail"); detail.replaceChildren();
+  if (selected === "inbox") return renderInbox(detail);
+  const row = rows.find((entry) => entry.id === selected);
+  if (row) renderRow(detail, row);
+}
+
+function renderInbox(detail) {
+  detail.append(el("h2", {}, "Inbox"),
+    el("p", { class: "hint" }, "Items you added with “Add to Custom rows inbox” in an item's ⋮ menu. Put each one in a row."));
+  if (!inbox.length) { detail.append(el("p", { class: "empty" }, "The inbox is empty.")); return; }
+  const list = el("ul", { class: "items" });
+  inbox.forEach((uri) => {
+    const desc = known.get(uri);
+    const pick = el("select", {}, el("option", { value: "" }, "Add to row…"),
+      rows.map((row) => el("option", { value: row.id }, row.name)));
+    pick.addEventListener("change", () => {
+      const row = rows.find((entry) => entry.id === pick.value);
+      if (!row) return;
+      if (!row.items.includes(uri)) row.items.push(uri);
+      inbox = inbox.filter((entry) => entry !== uri);
+      changed(); render();
+    });
+    list.append(el("li", { class: `item${desc?.available ? "" : " missing"}` },
+      el("span"), art(uri, desc),
+      el("div", { class: "meta" }, el("div", { class: "name" }, desc?.name || uri),
+        el("div", { class: "sub" }, describeLine(desc)), uriField(uri)),
+      el("div", { class: "buttons" }, rows.length ? pick : el("span", { class: "hint" }, "Make a row first"),
+        el("button", { class: "icon danger", title: "Remove from the inbox",
+          onclick: () => { inbox = inbox.filter((entry) => entry !== uri); changed(); render(); } }, "✕"))));
+  });
+  detail.append(list);
+}
+
+function renderRow(detail, row) {
+  const name = el("input", { type: "text", value: row.name, maxlength: 80, placeholder: "☕ Chill" });
+  name.addEventListener("input", () => { row.name = name.value; changed(); renderNav(); });
+  const subtitle = el("input", { type: "text", value: row.subtitle, maxlength: 120, placeholder: "Optional" });
+  subtitle.addEventListener("input", () => { row.subtitle = subtitle.value; changed(); });
+  const shuffle = el("input", { type: "checkbox" }); shuffle.checked = row.shuffle;
+  shuffle.addEventListener("change", () => { row.shuffle = shuffle.checked; changed(); });
+  const remove = el("button", { class: "danger" }, "Delete row");
+  remove.addEventListener("click", () => {
+    if (!remove.classList.contains("armed")) {
+      remove.classList.add("armed"); remove.textContent = "Click again to delete";
+      setTimeout(() => { remove.classList.remove("armed"); remove.textContent = "Delete row"; }, 4000);
+      return;
+    }
+    rows = rows.filter((entry) => entry !== row); selected = rows[0]?.id || "inbox"; changed(); render();
+  });
+  const itemsBox = el("div");
+  const drawItems = () => { itemsBox.replaceChildren(...renderItems(row, drawItems)); renderNav(); };
+  drawItems();
+  detail.append(
+    el("div", { class: "fields" },
+      el("label", {}, "Name, shown as the row's title (an emoji works as a logo)", name),
+      el("label", {}, "Subtitle", subtitle)),
+    el("div", { class: "row-actions" },
+      el("label", { class: "toggle" }, shuffle, "Shuffle the items each time Discover loads"),
+      el("span", { style: "flex:1" }), remove),
+    itemsBox, renderAdd(row, drawItems));
+}
+
+function renderItems(row, rerender) {
+  const list = el("ul", { class: "items" });
+  row.items.forEach((uri, index) => {
+    const desc = known.get(uri);
+    const node = el("li", { class: `item${desc?.available === false ? " missing" : ""}` },
+      el("span", { class: "grip", title: "Drag to reorder" }, "⋮⋮"), art(uri, desc),
+      el("div", { class: "meta" }, el("div", { class: "name" }, desc?.name || uri),
+        el("div", { class: "sub" }, describeLine(desc)), uriField(uri)),
+      el("div", { class: "buttons" },
+        el("button", { class: "icon", title: "Move up", disabled: index === 0,
+          onclick: () => { move(row.items, index, index - 1); changed(); rerender(); } }, "↑"),
+        el("button", { class: "icon", title: "Move down", disabled: index === row.items.length - 1,
+          onclick: () => { move(row.items, index, index + 1); changed(); rerender(); } }, "↓"),
+        el("button", { class: "icon danger", title: "Remove from this row",
+          onclick: () => { row.items.splice(index, 1); changed(); rerender(); } }, "✕")));
+    draggable(node, row.items, index, rerender);
+    list.append(node);
+  });
+  if (!row.items.length) list.append(el("li", { class: "empty" }, "No items yet. Search below, paste a uri, or use the inbox. A row without items stays off Discover."));
+  return [el("h2", {}, `Items (${row.items.length})`), list];
+}
+
+function renderAdd(row, onAdded) {
+  const query = el("input", { type: "text", placeholder: "Search your music sources…" });
+  const results = el("ul", { class: "results" });
+  let searchTimer = null, generation = 0;
+  query.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      const mine = ++generation; const text = query.value.trim();
+      if (text.length < 2) { results.replaceChildren(); return; }
+      results.replaceChildren(el("li", { class: "hint" }, "Searching…"));
+      try {
+        const found = await api("GET", `api/search?q=${encodeURIComponent(text)}`);
+        if (mine !== generation) return;
+        results.replaceChildren(...found.map((desc) => {
+          const inRow = row.items.includes(desc.uri);
+          return el("li", { class: "item" }, art(desc.uri, desc),
+            el("div", { class: "meta" }, el("div", { class: "name" }, desc.name), el("div", { class: "sub" }, describeLine(desc))),
+            el("button", { disabled: inRow, onclick: (event) => {
+              if (row.items.includes(desc.uri)) return;
+              remember(desc); row.items.push(desc.uri); event.target.disabled = true; event.target.textContent = "Added";
+              changed(); onAdded(); } }, inRow ? "Added" : "Add"));
+        }));
+        if (!found.length) results.replaceChildren(el("li", { class: "hint" }, "Nothing found."));
+      } catch (err) { results.replaceChildren(el("li", { class: "error-text" }, err.message)); }
+    }, 350);
+  });
+  const paste = el("input", { type: "text", placeholder: "library://playlist/12" });
+  const pasteError = el("p", { class: "error-text" });
+  const addPasted = async () => {
+    pasteError.textContent = "";
+    try {
+      const desc = await api("GET", `api/item?uri=${encodeURIComponent(paste.value.trim())}`);
+      remember(desc);
+      if (!row.items.includes(desc.uri)) { row.items.push(desc.uri); changed(); }
+      paste.value = ""; onAdded();
+    } catch (err) { pasteError.textContent = err.message; }
+  };
+  paste.addEventListener("keydown", (event) => { if (event.key === "Enter") addPasted(); });
+  return el("div", { class: "add" },
+    el("div", {}, el("h3", {}, "Add by searching"), query, results),
+    el("div", {}, el("h3", {}, "Add by uri"),
+      el("div", { class: "paste" }, paste, el("button", { onclick: addPasted }, "Add")), pasteError,
+      el("p", { class: "hint" }, "Any Music Assistant uri, such as an item's uri shown in another row, or one from an agent.")));
+}
+
+$("#new-row").addEventListener("click", async () => {
+  const name = `New row ${rows.length + 1}`;
+  rows.push({ id: "", name, subtitle: "", shuffle: false, items: [] });
+  await save(); selected = rows[rows.length - 1].id; render();
+  $("#detail input")?.select();
+});
+window.addEventListener("beforeunload", (event) => { if (dirty || saving) event.preventDefault(); });
+load();
+</script>
+</body>
+</html>
