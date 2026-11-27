@@ -1,38 +1,33 @@
 """
-Example music source for Music Assistant.
+Custom rows for the Discover page of Music Assistant.
 
-It offers one artist, one album and three tracks that play a test tone, all made up here, so it
-works without an account or network. Replace the fixed items with what your service offers;
-the comments show where that work goes. The server's own annotated template lists every method
-a music source can implement:
-https://github.com/music-assistant/server/blob/dev/music_assistant/providers/_demo_music_provider/__init__.py
-
-Music Assistant is fully async: never block the event loop. Wrap a blocking library call in
-asyncio.to_thread.
+Each instance of this plugin is one Discover row. Its title is the name of the instance and its
+items are a list of Music Assistant uris from any music source: the library, a streaming service
+or a radio directory. Items are added and removed from the menu of an item, or in the settings of
+the instance. The plugin only arranges items the user already has access to; it fetches nothing
+itself beyond looking those items up through the server.
 """
 
 from __future__ import annotations
 
 import asyncio
-import math
-from array import array
-from collections.abc import AsyncGenerator
+import random
+import time
 from typing import TYPE_CHECKING
 
-from music_assistant_models.enums import ContentType, MediaType, ProviderFeature, StreamType
-from music_assistant_models.errors import MediaNotFoundError
+from music_assistant_models.config_entries import ConfigActionResult, ConfigEntry
+from music_assistant_models.enums import ConfigEntryType, MediaType, ProviderFeature
+from music_assistant_models.errors import MusicAssistantError
+from music_assistant_models.helpers import create_uri
 from music_assistant_models.media_items import (
-    Album,
-    Artist,
-    AudioFormat,
-    ProviderMapping,
-    SearchResults,
-    Track,
+    BrowseFolder,
+    ItemMapping,
+    MediaItemType,
+    RecommendationFolder,
     UniqueList,
 )
-from music_assistant_models.streamdetails import StreamDetails
 
-from music_assistant.models.music_provider import MusicProvider
+from music_assistant.models.plugin import PluginProvider
 
 if TYPE_CHECKING:
     from music_assistant_models.config_entries import ProviderConfig
@@ -41,194 +36,262 @@ if TYPE_CHECKING:
     from music_assistant.mass import MusicAssistant
     from music_assistant.models import ProviderInstanceType
 
-# these features decide what the provider does; provides in manifest.json is for discovery
-# only: the media types it offers whatever the config or account
-SUPPORTED_FEATURES = {
-    ProviderFeature.BROWSE,
-    ProviderFeature.SEARCH,
-    ProviderFeature.LIBRARY_ARTISTS,
-    ProviderFeature.LIBRARY_ALBUMS,
-    ProviderFeature.LIBRARY_TRACKS,
-}
+SUPPORTED_FEATURES = {ProviderFeature.RECOMMENDATIONS}
 
-SAMPLE_RATE = 44100
-TRACK_DURATION = 30
-ARTIST_ID = "artist"
-ALBUM_ID = "album"
-# track id: (name, frequency in Hz)
-TRACKS = {
-    "a3": ("Tone A3", 220),
-    "a4": ("Tone A4", 440),
-    "a5": ("Tone A5", 880),
+CONF_HELP = "help"
+CONF_ITEMS = "items"
+CONF_ICON = "icon"
+CONF_SUBTITLE = "subtitle"
+CONF_SHUFFLE = "shuffle"
+
+ACTION_ADD = "add_to_row"
+ACTION_REMOVE = "remove_from_row"
+
+ROW_ID = "row"
+DEFAULT_ICON = "mdi-playlist-star"
+# how long a looked up item is reused, so opening Discover does not ask a service every time
+CACHE_TTL = 3600
+# the server gives up on a row after 30 s; answer with what is resolved well before that
+RESOLVE_TIMEOUT = 20
+RESOLVE_CONCURRENCY = 4
+ALLOWED_TYPES = {
+    MediaType.TRACK,
+    MediaType.ALBUM,
+    MediaType.ARTIST,
+    MediaType.PLAYLIST,
+    MediaType.RADIO,
+    MediaType.PODCAST,
+    MediaType.PODCAST_EPISODE,
+    MediaType.AUDIOBOOK,
 }
 
 
 async def setup(
     mass: MusicAssistant, manifest: ProviderManifest, config: ProviderConfig
 ) -> ProviderInstanceType:
-    """Initialize the provider for one settings entry."""
-    # log in or open a connection to the service here, with the values the setup flow stored
-    return ExampleMusicProvider(mass, manifest, config, SUPPORTED_FEATURES)
+    """Initialize the plugin for one row."""
+    return CustomRowsProvider(mass, manifest, config, SUPPORTED_FEATURES)
 
 
-class ExampleMusicProvider(MusicProvider):
-    """A music source with a few fixed items that play a test tone."""
+class CustomRowsProvider(PluginProvider):
+    """One Discover row with items from any music source."""
 
-    @property
-    def is_streaming_provider(self) -> bool:
-        """Return False: the library of this source holds everything it offers."""
-        # a streaming service returns True: its catalogue is more than the user's library
-        return False
+    _cache: dict[str, tuple[float, MediaItemType]]
+    _warned: set[str]
 
-    async def search(
-        self, search_query: str, media_types: list[MediaType], limit: int = 5
-    ) -> SearchResults:
+    async def handle_async_init(self) -> None:
+        """Set up the in-memory state of the row."""
+        self._cache = {}
+        self._warned = set()
+
+    async def get_config_entries(self) -> tuple[ConfigEntry, ...]:
+        """Return the settings of this row."""
+        return (
+            ConfigEntry(key=CONF_HELP, type=ConfigEntryType.LABEL, required=False),
+            ConfigEntry(
+                key=CONF_ITEMS,
+                type=ConfigEntryType.STRING,
+                multi_value=True,
+                required=False,
+                default_value=[],
+            ),
+            ConfigEntry(
+                key=CONF_ICON,
+                type=ConfigEntryType.ICON,
+                required=False,
+                default_value=DEFAULT_ICON,
+            ),
+            ConfigEntry(key=CONF_SUBTITLE, type=ConfigEntryType.STRING, required=False),
+            ConfigEntry(
+                key=CONF_SHUFFLE,
+                type=ConfigEntryType.BOOLEAN,
+                required=False,
+                default_value=False,
+            ),
+        )
+
+    async def get_recommendations(self) -> list[RecommendationFolder]:
+        """Return the row of this instance, from its settings only."""
+        if not self._uris():
+            return []
+        icon = self.config.get_value(CONF_ICON)
+        subtitle = self.config.get_value(CONF_SUBTITLE)
+        return [
+            RecommendationFolder(
+                item_id=ROW_ID,
+                provider=self.instance_id,
+                name=self.name,
+                icon=icon if isinstance(icon, str) and icon else DEFAULT_ICON,
+                subtitle=subtitle if isinstance(subtitle, str) and subtitle else None,
+                enabled_by_default=True,
+            )
+        ]
+
+    async def get_recommendation_items(
+        self, item_id: str
+    ) -> UniqueList[MediaItemType | ItemMapping | BrowseFolder]:
         """
-        Return the items whose name contains the search query.
+        Return the items of the row, in the configured order.
 
-        :param search_query: The text to search for.
-        :param media_types: The media types to include.
-        :param limit: The maximum number of items per media type.
+        An item that can not be looked up is left out, so one bad uri never empties the row.
+
+        :param item_id: The item_id of the row, as returned by get_recommendations.
         """
-        # a real source asks the service's search endpoint, behind a throttler
-        query = search_query.lower()
-        result = SearchResults()
-        if MediaType.ARTIST in media_types:
-            artist = self._artist()
-            result.artists = [artist] if query in artist.name.lower() else []
-        if MediaType.ALBUM in media_types:
-            album = self._album()
-            result.albums = [album] if query in album.name.lower() else []
-        if MediaType.TRACK in media_types:
-            tracks = [self._track(track_id) for track_id in TRACKS]
-            result.tracks = [track for track in tracks if query in track.name.lower()][:limit]
+        if item_id != ROW_ID:
+            return UniqueList()
+        uris = self._uris()
+        slots: list[MediaItemType | None] = [None] * len(uris)
+        semaphore = asyncio.Semaphore(RESOLVE_CONCURRENCY)
+
+        async def fill(index: int, uri: str) -> None:
+            async with semaphore:
+                slots[index] = await self._resolve(uri)
+
+        try:
+            async with asyncio.timeout(RESOLVE_TIMEOUT):
+                await asyncio.gather(*(fill(index, uri) for index, uri in enumerate(uris)))
+        except TimeoutError:
+            self.logger.warning("Looking up the items of %s took too long; showing part", self.name)
+        items: list[MediaItemType] = []
+        seen: set[str] = set()
+        for item in slots:
+            # a library uri and a provider uri can point at the same item
+            if item is None or not item.uri or item.uri in seen:
+                continue
+            seen.add(item.uri)
+            items.append(item)
+        if self.config.get_value(CONF_SHUFFLE):
+            random.shuffle(items)
+        return UniqueList(items)
+
+    async def handle_menu_action(
+        self, action_id: str, uri: str, player_id: str | None
+    ) -> ConfigActionResult | None:
+        """
+        Add an item to this row or remove it.
+
+        :param action_id: The id of the menu action in the manifest.
+        :param uri: The uri of the item the menu belongs to.
+        :param player_id: Not used: these actions need no player.
+        """
+        if action_id not in (ACTION_ADD, ACTION_REMOVE):
+            return await super().handle_menu_action(action_id, uri, player_id)
+        # the app shows the error of an unknown or unsuitable item
+        item = await self._lookup(uri)
+        library_item = await self._library_item(item)
+        aliases = self._aliases(uri, item, library_item)
+        current = self._uris()
+        if action_id == ACTION_ADD:
+            if aliases & set(current):
+                return self._result("already_in_row", item.name)
+            stored = library_item.uri if library_item and library_item.uri else item.uri or uri
+            new = [*current, stored]
+            key = "added"
+        else:
+            new = [entry for entry in current if entry not in aliases]
+            if len(new) == len(current):
+                return self._result("not_in_row", item.name)
+            key = "removed"
+        self.mass.config.set_raw_provider_config_value(self.instance_id, CONF_ITEMS, new)
+        for alias in aliases:
+            self._cache.pop(alias, None)
+        return self._result(key, item.name)
+
+    def _uris(self) -> list[str]:
+        """Return the configured uris in order, without blanks or repeats."""
+        value = self.config.get_value(CONF_ITEMS)
+        if not isinstance(value, list):
+            return []
+        return list(dict.fromkeys(entry.strip() for entry in map(str, value) if entry.strip()))
+
+    async def _resolve(self, uri: str) -> MediaItemType | None:
+        """
+        Return the item a uri points at, preferring its library copy, or None when it fails.
+
+        :param uri: A Music Assistant uri of a media item.
+        """
+        cached = self._cache.get(uri)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
+        try:
+            item = await self._lookup(uri)
+            result = await self._library_item(item) or item
+        except (MusicAssistantError, KeyError, ValueError) as err:
+            if uri not in self._warned:
+                self._warned.add(uri)
+                self.logger.warning("Leaving %s out of %s: %s", uri, self.name, err)
+            return None
+        self._warned.discard(uri)
+        self._cache[uri] = (time.monotonic() + CACHE_TTL, result)
         return result
 
-    async def get_library_artists(self) -> AsyncGenerator[Artist]:
-        """Return the artists in the user's library on this source."""
-        # page through the user's library on the service; never walk its whole catalogue
-        yield self._artist()
-
-    async def get_library_albums(self) -> AsyncGenerator[Album]:
-        """Return the albums in the user's library on this source."""
-        yield self._album()
-
-    async def get_library_tracks(self) -> AsyncGenerator[Track]:
-        """Return the tracks in the user's library on this source."""
-        for track_id in TRACKS:
-            yield self._track(track_id)
-
-    async def get_artist(self, prov_artist_id: str) -> Artist:
-        """Return the artist with the given id."""
-        # put @use_cache (music_assistant.controllers.cache) on lookups like this one
-        if prov_artist_id != ARTIST_ID:
-            raise MediaNotFoundError(f"Artist {prov_artist_id} not found")
-        return self._artist()
-
-    async def get_album(self, prov_album_id: str) -> Album:
-        """Return the album with the given id."""
-        if prov_album_id != ALBUM_ID:
-            raise MediaNotFoundError(f"Album {prov_album_id} not found")
-        return self._album()
-
-    async def get_track(self, prov_track_id: str) -> Track:
-        """Return the track with the given id."""
-        if prov_track_id not in TRACKS:
-            raise MediaNotFoundError(f"Track {prov_track_id} not found")
-        return self._track(prov_track_id)
-
-    async def get_album_tracks(self, prov_album_id: str) -> list[Track]:
-        """Return the tracks of the album with the given id."""
-        if prov_album_id != ALBUM_ID:
-            raise MediaNotFoundError(f"Album {prov_album_id} not found")
-        return [self._track(track_id) for track_id in TRACKS]
-
-    async def get_stream_details(self, item_id: str, media_type: MediaType) -> StreamDetails:
-        """Return how the server gets the audio of a track."""
-        if item_id not in TRACKS:
-            raise MediaNotFoundError(f"Track {item_id} not found")
-        # A streaming service usually returns StreamType.HTTP with the audio address in `path`.
-        # StreamDetails keeps that address inside the server: never put it on a media item or
-        # an API result. This source generates its audio in get_audio_stream instead.
-        return StreamDetails(
-            provider=self.instance_id,
-            item_id=item_id,
-            audio_format=AudioFormat(
-                content_type=ContentType.PCM_S16LE,
-                sample_rate=SAMPLE_RATE,
-                bit_depth=16,
-                channels=2,
-            ),
-            media_type=MediaType.TRACK,
-            stream_type=StreamType.CUSTOM,
-            duration=TRACK_DURATION,
-            allow_seek=True,
-            can_seek=True,
-        )
-
-    async def get_audio_stream(
-        self, streamdetails: StreamDetails, seek_position: int = 0
-    ) -> AsyncGenerator[bytes]:
+    async def _library_item(self, item: MediaItemType) -> MediaItemType | None:
         """
-        Yield the audio of a track, in the format get_stream_details declared.
+        Return the library copy of an item, None when it is not in the library.
 
-        :param streamdetails: What get_stream_details returned for the track.
-        :param seek_position: The second to start at.
+        :param item: The item as a provider or the library returned it.
         """
-        # stream the audio as it arrives; never write audio of a service to disk
-        _, frequency = TRACKS[streamdetails.item_id]
-        second = await asyncio.to_thread(_tone_second, frequency)
-        for _ in range(seek_position, TRACK_DURATION):
-            yield second
+        if item.provider == "library":
+            return item
+        # an episode has no library row of its own
+        if item.media_type == MediaType.PODCAST_EPISODE:
+            return None
+        try:
+            controller = self.mass.music.get_controller(item.media_type)
+        except NotImplementedError:
+            return None
+        return await controller.get_library_item_by_prov_id(item.item_id, item.provider)
 
-    def _artist(self) -> Artist:
-        """Return the artist of this source."""
-        return Artist(
-            item_id=ARTIST_ID,
-            provider=self.instance_id,
-            name="Example artist",
-            provider_mappings={self._mapping(ARTIST_ID)},
+    async def _lookup(self, uri: str) -> MediaItemType:
+        """
+        Return the media item a uri points at, raising when it is not one a row can hold.
+
+        :param uri: A Music Assistant uri of a media item.
+        """
+        # raises MediaNotFoundError for an unknown item
+        item = await self.mass.music.get_item_by_uri(uri)
+        if isinstance(item, BrowseFolder) or item.media_type not in ALLOWED_TYPES:
+            msg = f"{item.name} can not be added to a row"
+            raise MusicAssistantError(msg)
+        return item
+
+    @staticmethod
+    def _aliases(uri: str, item: MediaItemType, library_item: MediaItemType | None) -> set[str]:
+        """
+        Return every uri this row may hold the item under.
+
+        :param uri: The uri the menu action was given.
+        :param item: The item that uri points at.
+        :param library_item: The library copy of the item, if any.
+        """
+        aliases = {uri}
+        for found in (item, library_item):
+            if found is None:
+                continue
+            if found.uri:
+                aliases.add(found.uri)
+            for mapping in found.provider_mappings:
+                aliases.add(
+                    create_uri(found.media_type, mapping.provider_instance, mapping.item_id)
+                )
+                aliases.add(create_uri(found.media_type, mapping.provider_domain, mapping.item_id))
+        return aliases
+
+    def _result(self, key: str, item_name: str) -> ConfigActionResult:
+        """
+        Return the message the app shows after a menu action.
+
+        :param key: The key of the message in config_actions of strings.json.
+        :param item_name: The name of the item the action was for.
+        """
+        messages = {
+            "added": "Added “{0}” to {1}",
+            "already_in_row": "“{0}” is already in {1}",
+            "removed": "Removed “{0}” from {1}",
+            "not_in_row": "“{0}” is not in {1}",
+        }
+        return ConfigActionResult(
+            message=messages[key].format(item_name, self.name),
+            translation_key=key,
+            translation_args=[item_name, self.name],
         )
-
-    def _album(self) -> Album:
-        """Return the album of this source."""
-        return Album(
-            item_id=ALBUM_ID,
-            provider=self.instance_id,
-            name="Test tones",
-            artists=UniqueList([self._artist()]),
-            provider_mappings={self._mapping(ALBUM_ID)},
-        )
-
-    def _track(self, track_id: str) -> Track:
-        """Return a track of this source."""
-        name, _ = TRACKS[track_id]
-        return Track(
-            item_id=track_id,
-            provider=self.instance_id,
-            name=name,
-            duration=TRACK_DURATION,
-            artists=UniqueList([self._artist()]),
-            album=self._album(),
-            disc_number=1,
-            track_number=list(TRACKS).index(track_id) + 1,
-            provider_mappings={self._mapping(track_id)},
-        )
-
-    def _mapping(self, item_id: str) -> ProviderMapping:
-        """Return where an item lives on this source."""
-        return ProviderMapping(
-            item_id=item_id,
-            provider_domain=self.domain,
-            provider_instance=self.instance_id,
-            audio_format=AudioFormat(content_type=ContentType.PCM_S16LE, sample_rate=SAMPLE_RATE),
-        )
-
-
-def _tone_second(frequency: int) -> bytes:
-    """Return one second of a sine tone as 16-bit stereo PCM."""
-    samples = array("h")
-    for frame in range(SAMPLE_RATE):
-        value = int(8000 * math.sin(2 * math.pi * frequency * frame / SAMPLE_RATE))
-        samples.extend((value, value))
-    return samples.tobytes()
