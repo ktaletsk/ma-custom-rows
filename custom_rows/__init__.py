@@ -15,7 +15,11 @@ import random
 import time
 from typing import TYPE_CHECKING
 
-from music_assistant_models.config_entries import ConfigActionResult, ConfigEntry
+from music_assistant_models.config_entries import (
+    ConfigActionResult,
+    ConfigEntry,
+    ConfigValueOption,
+)
 from music_assistant_models.enums import ConfigEntryType, MediaType, ProviderFeature
 from music_assistant_models.errors import MusicAssistantError
 from music_assistant_models.helpers import create_uri
@@ -54,6 +58,8 @@ CACHE_TTL = 3600
 # the server gives up on a row after 30 s; answer with what is resolved well before that
 RESOLVE_TIMEOUT = 20
 RESOLVE_CONCURRENCY = 4
+# the settings page waits for the names of the items; a slow one keeps its uri as its name
+OPTIONS_TIMEOUT = 5
 ALLOWED_TYPES = {
     MediaType.TRACK,
     MediaType.ALBUM,
@@ -66,6 +72,19 @@ ALLOWED_TYPES = {
 }
 
 
+def _title(uri: str, item: MediaItemType | None) -> str:
+    """
+    Return how the settings page names an item of the row.
+
+    :param uri: The uri the row holds the item under.
+    :param item: The item that uri points at, None when it could not be looked up.
+    """
+    if item is None:
+        return f"{uri} (not available)"
+    kind = item.media_type.value.replace("_", " ").capitalize()
+    return f"{item.name} · {kind}"
+
+
 async def setup(
     mass: MusicAssistant, manifest: ProviderManifest, config: ProviderConfig
 ) -> ProviderInstanceType:
@@ -76,16 +95,29 @@ async def setup(
 class CustomRowsProvider(PluginProvider):
     """One Discover row with items from any music source."""
 
-    _cache: dict[str, tuple[float, MediaItemType]]
-    _warned: set[str]
+    def __init__(
+        self,
+        mass: MusicAssistant,
+        manifest: ProviderManifest,
+        config: ProviderConfig,
+        supported_features: set[ProviderFeature] | None = None,
+    ) -> None:
+        """
+        Initialize the row with an empty cache of looked up items.
 
-    async def handle_async_init(self) -> None:
-        """Set up the in-memory state of the row."""
-        self._cache = {}
-        self._warned = set()
+        :param mass: The server.
+        :param manifest: The manifest of the plugin.
+        :param config: The config of this instance.
+        :param supported_features: The features this instance provides.
+        """
+        super().__init__(mass, manifest, config, supported_features)
+        self._cache: dict[str, tuple[float, MediaItemType]] = {}
+        self._warned: set[str] = set()
 
     async def get_config_entries(self) -> tuple[ConfigEntry, ...]:
-        """Return the settings of this row."""
+        """Return the settings of this row, with the items listed by name."""
+        uris = self._uris()
+        items = await self._resolve_all(uris, OPTIONS_TIMEOUT)
         return (
             ConfigEntry(key=CONF_HELP, type=ConfigEntryType.LABEL, required=False),
             ConfigEntry(
@@ -94,6 +126,11 @@ class CustomRowsProvider(PluginProvider):
                 multi_value=True,
                 required=False,
                 default_value=[],
+                # with options the app shows a multi-select of names instead of the uris
+                options=[
+                    ConfigValueOption(value=uri, title=_title(uri, item))
+                    for uri, item in zip(uris, items, strict=True)
+                ],
             ),
             ConfigEntry(
                 key=CONF_ICON,
@@ -139,22 +176,9 @@ class CustomRowsProvider(PluginProvider):
         """
         if item_id != ROW_ID:
             return UniqueList()
-        uris = self._uris()
-        slots: list[MediaItemType | None] = [None] * len(uris)
-        semaphore = asyncio.Semaphore(RESOLVE_CONCURRENCY)
-
-        async def fill(index: int, uri: str) -> None:
-            async with semaphore:
-                slots[index] = await self._resolve(uri)
-
-        try:
-            async with asyncio.timeout(RESOLVE_TIMEOUT):
-                await asyncio.gather(*(fill(index, uri) for index, uri in enumerate(uris)))
-        except TimeoutError:
-            self.logger.warning("Looking up the items of %s took too long; showing part", self.name)
         items: list[MediaItemType] = []
         seen: set[str] = set()
-        for item in slots:
+        for item in await self._resolve_all(self._uris(), RESOLVE_TIMEOUT):
             # a library uri and a provider uri can point at the same item
             if item is None or not item.uri or item.uri in seen:
                 continue
@@ -203,6 +227,27 @@ class CustomRowsProvider(PluginProvider):
         if not isinstance(value, list):
             return []
         return list(dict.fromkeys(entry.strip() for entry in map(str, value) if entry.strip()))
+
+    async def _resolve_all(self, uris: list[str], timeout: float) -> list[MediaItemType | None]:
+        """
+        Look up uris a few at a time, in order, with None for each one not found in time.
+
+        :param uris: The uris to look up.
+        :param timeout: Seconds to wait before answering with what is resolved so far.
+        """
+        slots: list[MediaItemType | None] = [None] * len(uris)
+        semaphore = asyncio.Semaphore(RESOLVE_CONCURRENCY)
+
+        async def fill(index: int, uri: str) -> None:
+            async with semaphore:
+                slots[index] = await self._resolve(uri)
+
+        try:
+            async with asyncio.timeout(timeout):
+                await asyncio.gather(*(fill(index, uri) for index, uri in enumerate(uris)))
+        except TimeoutError:
+            self.logger.warning("Looking up the items of %s took too long; showing part", self.name)
+        return slots
 
     async def _resolve(self, uri: str) -> MediaItemType | None:
         """

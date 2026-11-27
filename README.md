@@ -26,8 +26,8 @@ Open the **⋮** menu of any track, album, artist, playlist, radio station, podc
 audiobook, choose the row's name, then **Add to this row**. **Remove from this row** takes it out
 again.
 
-You can also edit the list in the instance's settings. **Items** holds one Music Assistant uri per
-entry, such as `library://playlist/12` or `radiobrowser://radio/<id>`, in the order they show.
+The instance's settings list the row's **Items** by name, in the order they show. Untick one and
+save to remove it.
 
 A row with no items doesn't show up on Discover.
 

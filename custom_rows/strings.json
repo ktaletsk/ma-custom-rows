@@ -5,11 +5,11 @@
   },
   "config_entries": {
     "help": {
-      "label": "Name this plugin instance after the row. Add items from any item's menu."
+      "label": "This plugin instance is one Discover row, titled with its name (the pencil above). Add items from any item's ⋮ menu, under this row's name."
     },
     "items": {
       "label": "Items",
-      "description": "The items of the row, in order, one Music Assistant uri each, such as library://playlist/12 or radiobrowser://radio/<id>. The easiest way to add one is \"Add to this row\" in an item's menu."
+      "description": "The items of this row, in the order they show. Untick one and save to remove it. To add an item, open its ⋮ menu, choose this row's name, then \"Add to this row\"."
     },
     "icon": {
       "label": "Icon",

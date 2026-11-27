@@ -103,6 +103,20 @@ async def test_default_icon(mass: MusicAssistant) -> None:
     assert row.subtitle is None
 
 
+async def test_settings_name_the_items(mass: MusicAssistant) -> None:
+    """The settings list the items by name and kind, in order, keeping a missing one's uri."""
+    first, second = await _playlist_uris(mass, "First", "Second")
+    provider = await _add_row(mass, "Named", items=[second, MISSING, first])
+    entries = {entry.key: entry for entry in await provider.get_config_entries()}
+    options = entries["items"].options
+    assert [option.value for option in options] == [second, MISSING, first]
+    assert [option.title for option in options] == [
+        "Second · Playlist",
+        f"{MISSING} (not available)",
+        "First · Playlist",
+    ]
+
+
 async def test_shuffle_keeps_the_items(mass: MusicAssistant) -> None:
     """A shuffled row holds the same items."""
     uris = await _playlist_uris(mass, "A", "B", "C", "D")
