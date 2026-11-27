@@ -99,7 +99,7 @@ async def test_default_icon(mass: MusicAssistant) -> None:
     (uri,) = await _playlist_uris(mass, "Only")
     provider = await _add_row(mass, "Plain", items=[uri])
     (row,) = await provider.get_recommendations()
-    assert row.icon == "mdi-playlist-star"
+    assert row.icon == "mdi-view-carousel-outline"
     assert row.subtitle is None
 
 

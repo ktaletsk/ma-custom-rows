@@ -48,7 +48,7 @@ ACTION_ADD = "add_to_row"
 ACTION_REMOVE = "remove_from_row"
 
 ROW_ID = "row"
-DEFAULT_ICON = "mdi-playlist-star"
+DEFAULT_ICON = "mdi-view-carousel-outline"
 # how long a looked up item is reused, so opening Discover does not ask a service every time
 CACHE_TTL = 3600
 # the server gives up on a row after 30 s; answer with what is resolved well before that
