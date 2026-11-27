@@ -5,7 +5,7 @@ such as "🧸 Kids" or "🍷 Dinner". A row can mix items from any of your music
 of a streaming service, a radio station, a podcast and a playlist of your library can sit side by
 side. Tapping an item plays it from its own source.
 
-![Discover with two custom rows](docs/discover.png)
+![A custom "☕ Chill" row with two radio stations on the Discover page](docs/discover.png)
 
 The plugin only arranges items that are already in your library or on your music sources. It
 fetches nothing on its own and sends nothing anywhere.
