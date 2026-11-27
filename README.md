@@ -1,117 +1,90 @@
-# Music Assistant community provider template
+# Custom rows for Music Assistant
 
-A community provider adds something to [Music Assistant](https://music-assistant.io) from a
-repository of its own, with its own documentation, support and releases. An administrator of a
-Music Assistant server installs it from the
-[community catalog](https://github.com/music-assistant/community-catalog).
+Make your own rows on the **Discover** page of [Music Assistant](https://music-assistant.io),
+such as "🧸 Kids" or "🍷 Dinner". A row can mix items from any of your music sources: a playlist
+of a streaming service, a radio station, a podcast and a playlist of your library can sit side by
+side. Tapping an item plays it from its own source.
 
-This template holds a working music source, `example_music`, that plays a few test tones without
-an account or network, with its tests, a development container and CI.
+![Discover with two custom rows](docs/discover.png)
 
-## The rules
+The plugin only arranges items that are already in your library or on your music sources. It
+fetches nothing on its own and sends nothing anywhere.
 
-A registry maintainer accepts a provider once, for what it does. A provider may do what the
-service's own app does for the user's account, reverse engineering included, but never more. The
+## Adding a row
+
+1. Go to **Settings → Plugins → Add plugin → Custom rows**.
+2. Name the new instance after the row, such as `🧸 Kids`. The name is the title of the row.
+3. Optionally pick an icon, set a subtitle, or switch on **Shuffle** to show the items in a
+   random order each time Discover loads.
+
+Each instance of the plugin is one row. Add the plugin again for each new row. Disable an
+instance to hide its row without losing its items, or remove it to delete the row.
+
+## Adding items
+
+Open the **⋮** menu of any track, album, artist, playlist, radio station, podcast, episode or
+audiobook, choose the row's name, then **Add to this row**. **Remove from this row** takes it out
+again.
+
+You can also edit the list in the instance's settings. **Items** holds one Music Assistant uri per
+entry, such as `library://playlist/12` or `radiobrowser://radio/<id>`, in the order they show.
+
+A row with no items doesn't show up on Discover.
+
+## Ordering and hiding rows
+
+On the Discover page, use the edit button (pencil) to reorder or hide rows, custom ones included.
+Music Assistant remembers this per user.
+
+## Limits
+
+- One row per instance, so seven rows mean seven entries under Settings → Plugins.
+- Rows are the same for every user of the server. Items from music sources a user can't see are
+  left out for that user.
+- An item that can no longer be found, such as a removed playlist, is skipped with a warning in
+  the log. The rest of the row still shows.
+- Items looked up on a streaming service are kept in memory for an hour, so Discover doesn't ask
+  the service again on every visit.
+
+## How this relates to Tags
+
+Music Assistant plans a Tags feature
+([backlog#393](https://github.com/music-assistant/backlog/issues/393)) with tag pages and sidebar
+shortcuts, but without Discover rows. Custom rows fills that gap today. Once tags exist, a row
+built from a tag would be a natural next step (see Ideas).
+
+## Ideas
+
+1. **An editor page**: one instance holds many rows, with drag-to-order items and a search over
+   the library, on a provider page in Music Assistant's menu.
+2. **Per-user rows**, so each member of the household gets their own.
+3. **Tag rows**: "items tagged X", once Music Assistant ships tags.
+4. **A row of a podcast's newest episodes.**
+
+## Development
+
+Requires [uv](https://docs.astral.sh/uv/) and, for the dev server, ffmpeg 8 or newer.
+
+```sh
+uv sync
+scripts/run.sh          # a dev server at http://localhost:8095 that loads this repository
+uv run pytest           # boots a real server and tests the plugin
+uv run ruff check . && uv run ruff format . && uv run mypy && uv run codespell
+```
+
+| Path | What it is |
+|---|---|
+| `custom_rows/__init__.py` | The plugin. |
+| `custom_rows/manifest.json` | Its type, domain, name, menu actions and code owners. |
+| `custom_rows/strings.json` | Its texts in English. |
+| `tests/` | Tests against a real server (`music_assistant.testing`). |
+
+The server version it's developed against is the `music-assistant` line in `pyproject.toml`.
+Move it with `uv run python scripts/server_pin.py <version>` and then `uv lock`. The
 [community catalog rules](https://github.com/music-assistant/.github/blob/main/COMMUNITY_CATALOG_RULES.md)
-say exactly what is and is not accepted.
-
-A provider that talks to a music service is a good client of it: a throttler in front of its API,
-the cache for what repeats, no new requests while the service asks to wait, and no walking of the
-service's catalogue for one user action. The
-[developer guide of the server](https://github.com/music-assistant/server/blob/dev/DEVELOPMENT.md)
-explains this with the helpers that do it.
-
-## From template to a listed provider
-
-You need [Docker](https://www.docker.com/products/docker-desktop/) and
-[VS Code](https://code.visualstudio.com/) with the Dev Containers extension, on Windows, macOS or
-Linux.
-
-1. **Use the template.** Click **Use this template**, create your repository and open it in
-   VS Code. Choose **Reopen in Container**; the first build downloads the server and takes a few
-   minutes.
-2. **Name your provider.** Its `domain` is the unique id of the provider in `manifest.json`, such
-   as `my_service`; it is not a domain name. It holds lower case letters, digits and underscores,
-   and no other provider may use it. In the terminal of VS Code:
-
-   ```sh
-   uv run python scripts/rename.py my_service
-   uv lock
-   ```
-
-   The script renames the folder and sets the domain in the manifest, the tests, the CI and
-   `pyproject.toml`. Then delete `scripts/rename.py`; it belongs to the template.
-   The provider may also be in a folder named `provider`, or in `providers/my_service` in a
-   repository with several providers; set `folder` in `.github/workflows/ci.yml` to that folder.
-3. **Write it.** In `manifest.json` and `strings.json`, set the name, the description, your GitHub
-   handle in `codeowners` and the address of your documentation. List in `provides` what the
-   provider offers whatever its settings or the user's account: media types such as `track` or
-   `radio`, or for a plugin its main features such as `audio_source` or `scrobble`. It is for
-   discovery only, such as the filters of the Marketplace; what the provider does always comes
-   from its code. The
-   [developer documentation](https://developers.music-assistant.io/building-a-provider/) explains
-   how to build a provider.
-
-   | Path | What it is |
-   |---|---|
-   | `my_service/__init__.py` | The provider. Its comments show where the real work goes. |
-   | `my_service/manifest.json` | Its type, domain, name, code owners and requirements ([all fields](https://github.com/music-assistant/server/blob/dev/DEVELOPMENT.md#%EF%B8%8F-manifest-file)). |
-   | `my_service/strings.json` | Its texts in English: the name, the description and the labels of its settings. |
-   | `my_service/translations/` | Its texts in other languages the server has, such as `nl.json`. |
-   | `my_service/icon.svg` | Its icon. Optional, as are `icon_dark.svg` and `icon_monochrome.svg`. |
-
-   The server's annotated templates (`_demo_music_provider`, `_demo_player_provider` and
-   `_demo_plugin_provider` in
-   [`music_assistant/providers`](https://github.com/music-assistant/server/tree/dev/music_assistant/providers))
-   list every method you can implement. A provider that asks the user for a login or another value
-   adds a [setup flow](https://developers.music-assistant.io/setup-flows/). The provider runs inside
-   the user's server: it never blocks and never writes into its own folder, and its requirements
-   install next to the server's packages, so use the versions the server already has where you can.
-4. **Run it.** Run the task **Run Music Assistant** (Terminal > Run Task) or `scripts/run.sh`, or
-   press F5 to run it in the debugger. Open <http://localhost:8095>, create the first user, add
-   your provider under Settings > Music sources and play a track in the web player; speakers in
-   your network usually cannot reach a server inside the container. When the provider is not
-   offered there, the output of the server says why; when it fails to start, its entry in the
-   settings shows the error. Restart the server after a change to the code; delete `.data/` to
-   start over with an empty server. Without the container, on macOS or Linux with
-   [uv](https://docs.astral.sh/uv/) and ffmpeg 8 or newer: `uv sync`, then `scripts/run.sh`.
-5. **Test it.** `uv run pytest` checks the manifest, the texts, the requirements and the icon, and
-   boots a real server that loads the provider and asks it for a track. For your own tests,
-   `pytest_plugins = ["music_assistant.testing"]` in `tests/conftest.py` gives the fixture `mass`:
-   a started server that loads your repository, announces nothing on the network and listens only
-   on the local machine. What your provider asks of its service still goes out. Lint, type check
-   and spelling run on every commit once `uv run pre-commit install` has run (the container does
-   that). CI runs all of this and the checks the community catalog runs on every release. A check
-   that fails says exactly what is wrong;
-   [What a provider needs](https://github.com/music-assistant/community-catalog/blob/main/MAINTAINING.md#what-a-provider-needs)
-   lists the exact limits.
-6. **Publish a release:** a GitHub release, not a pre-release, whose tag is the version, such as
-   `v1.2.0`.
-7. **Submit it** with the form
-   [Submit a provider](https://github.com/music-assistant/community-catalog/issues/new?template=submit-provider.yml).
-   It needs a public repository with an open source licence and a release that passes the checks.
-   The owner of the repository or a code owner in the manifest of its latest release submits it.
-   The result of the checks appears as a comment on the issue; a registry maintainer then decides
-   once about what the provider does. The
-   [registry's README](https://github.com/music-assistant/community-catalog#admission) has the
-   details.
-
-After admission, you release whenever you want: publish a GitHub release, and nothing else is
-needed. The registry looks for new releases once a night and offers each version to the channels
-it passes on: nightly, beta, and one per stable version such as stable 2.11. When a release fails,
-or a version stops loading on a channel, the registry opens an issue on its own repository that
-mentions you with the reason, and closes it by itself when a later release passes.
-[What the nightly test reports](https://developers.music-assistant.io/building-a-provider/#what-the-nightly-test-reports)
-has the details.
-
-## The server version
-
-The server version you develop against is the `music-assistant` line in `pyproject.toml`: a release
-tag or a commit of the server after the `@`. To move to a release, run
-`uv run python scripts/server_pin.py 2.11.0` and then `uv lock`; the script also copies the
-requirements of the server's Sendspin provider, which the server starts at every boot. The
-workflow **Server pin** under Actions does the same, and pushes the move once the checks pass.
+and the [developer documentation](https://developers.music-assistant.io/building-a-provider/)
+cover the rest.
 
 ## Licence
 
-Apache-2.0, like Music Assistant. You may choose another open source licence for your provider.
+Apache-2.0, like Music Assistant.
