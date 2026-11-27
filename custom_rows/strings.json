@@ -1,6 +1,41 @@
 {
   "manifest": {
-    "name": "Example music",
-    "description": "A few test tones to play, to show how a music source works."
+    "name": "Custom rows",
+    "description": "Make your own Discover rows from items in your library and music sources. Each instance is one row."
+  },
+  "config_entries": {
+    "help": {
+      "label": "Name this plugin instance after the row. Add items from any item's menu."
+    },
+    "items": {
+      "label": "Items",
+      "description": "The items of the row, in order, one Music Assistant uri each, such as library://playlist/12 or radiobrowser://radio/<id>. The easiest way to add one is \"Add to this row\" in an item's menu."
+    },
+    "icon": {
+      "label": "Icon",
+      "description": "The icon shown next to the row title."
+    },
+    "subtitle": {
+      "label": "Subtitle",
+      "description": "Optional text shown under the row title."
+    },
+    "shuffle": {
+      "label": "Shuffle",
+      "description": "Show the items in a random order each time Discover loads."
+    }
+  },
+  "menu_actions": {
+    "add_to_row": {
+      "label": "Add to this row"
+    },
+    "remove_from_row": {
+      "label": "Remove from this row"
+    }
+  },
+  "config_actions": {
+    "added": "Added “{0}” to {1}",
+    "already_in_row": "“{0}” is already in {1}",
+    "removed": "Removed “{0}” from {1}",
+    "not_in_row": "“{0}” is not in {1}"
   }
 }

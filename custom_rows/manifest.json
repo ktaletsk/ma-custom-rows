@@ -1,12 +1,28 @@
 {
-  "type": "music",
+  "type": "plugin",
   "domain": "custom_rows",
-  "stage": "alpha",
-  "name": "Example music",
-  "description": "A few test tones to play, to show how a music source works.",
+  "stage": "beta",
+  "name": "Custom rows",
+  "description": "Make your own Discover rows from items in your library and music sources. Each instance is one row.",
   "codeowners": ["@your-github-handle"],
-  "provides": ["artist", "album", "track"],
+  "provides": ["recommendations"],
   "requirements": [],
-  "documentation": "https://github.com/your-github-handle/your-repository#readme",
-  "multi_instance": false
+  "documentation": "https://github.com/your-github-handle/ma-custom-rows#readme",
+  "multi_instance": true,
+  "menu_actions": [
+    {
+      "id": "add_to_row",
+      "label": "Add to this row",
+      "media_types": ["track", "album", "artist", "playlist", "radio", "podcast", "podcast_episode", "audiobook"],
+      "scope": "library.write",
+      "icon": "mdi-playlist-plus"
+    },
+    {
+      "id": "remove_from_row",
+      "label": "Remove from this row",
+      "media_types": ["track", "album", "artist", "playlist", "radio", "podcast", "podcast_episode", "audiobook"],
+      "scope": "library.write",
+      "icon": "mdi-playlist-remove"
+    }
+  ]
 }
